@@ -1867,7 +1867,7 @@ function renderBlist(){
 }
 
 // ── export ────────────────────────────────────────────────────
-// Sloupce, které se propisují do všech řádků každého kusu
+// Sloupce s údaji o kusu (jen v prvním řádku kusu)
 window.wgExportExtraHdrs=['produkt','drevina','trhlina_%','hniloba_%','reakcni_drevo_%','oblina_%','odklon_%','letokruhy_mm','zakriveni_mm','dren','hmyz'];
 window.wgExportExtras=function(bd){
   var val=function(v){ return v!=null?v:''; };
@@ -1883,57 +1883,66 @@ window.wgExportSheet=function(hdrs,rows){
   var pick=function(r){ return keep.map(function(i){ return r[i]; }); };
   return XLSX.utils.aoa_to_sheet([pick(hdrs)].concat(rows.map(pick)));
 };
+// Jeden kus = jeden blok: první řádek nese údaje o kusu + 1. suk,
+// další suky mají vyplněné jen sloupce suku. Kus bez suků má knot=0.
+// Volitelné sloupce (kov, AL/BS/BL/CL/DL, 2. frekvence) jdou do exportu jen když v nich je hodnota.
 function doExport(){
   var boards=allBoards.slice();
   if(knots.length){var ex=getBoardExtra();var pf=loadAppPrefs();boards.push(Object.assign({},ex,{id:getId(),b:getB(),d:getD(),productType:pf.productType||'',woodSpecies:pf.woodSpecies||'',knots:knots.slice()}));}
   if(!boards.length){toast('Žádná data');return;}
+  var v=function(x){ return x!=null&&x!==''?x:''; };
+  var bothF=boards.some(function(bd){ return bd.fft&&bd.fft[0]&&bd.fft[1]; });
   var hdrs=['board','b_mm','d_mm','length_mm','mass_g','density_kgm3','moisture_%','VG','screw',
-    'f1_podelna_Hz','f1_ohyb_Hz','MOED_L_MPa','MOED_B_MPa',
+    bothF?'f1_podelna_Hz':'f1_Hz','f1_ohyb_Hz','MOED_L_MPa','MOED_B_MPa',
     'knot','AS1','AS2','AL1','AL2','BS1','BS2','BL1','BL2','CS1','CS2','CL1','CL2','DS1','DS2','DL1','DL2',
     'area_mm2','a_i_mm','KAR_%','DAB','třída'].concat(window.wgExportExtraHdrs);
+  var optional=['screw','f1_ohyb_Hz','AL1','AL2','BS1','BS2','BL1','BL2','CL1','CL2','DL1','DL2'];
+  var kKeys=['as1','as2','al1','al2','bs1','bs2','bl1','bl2','cs1','cs2','cl1','cl2','ds1','ds2','dl1','dl2'];
+  var blank=function(n){ var a=[];for(var i=0;i<n;i++)a.push('');return a; };
   var rows=[];
   boards.forEach(function(bd){
     var extras=window.wgExportExtras(bd);
     var b=bd.b||null,d=bd.d||null;
-    var ps=b&&d?mkPolys(bd.knots,b,d):[];
+    var kn=bd.knots||[];
+    var ps=b&&d?mkPolys(kn,b,d):[];
     var ua=b&&d?calcUA(ps,b,d):0;
-    var kar=b&&d&&bd.knots.length?ua/(b*d)*100:0;
-    var dv=b?calcDAB(bd.knots,b):0;
-    var gr=b&&d?csnEvaluate(kar/100,dv,bd.knots.length,b,d,bd).grade:'';
+    var kar=b&&d&&kn.length?ua/(b*d)*100:0;
+    var dv=b?calcDAB(kn,b):0;
+    var gr=b&&d?csnEvaluate(kar/100,dv,kn.length,b,d,bd).grade:'';
     var den=calcDensity(bd.mass,bd.length,b,d);
     var mr=calcMOED(bd);
-    var fL=bd.fft&&bd.fft[0]!=null?bd.fft[0]:'';
-    var fB=bd.fft&&bd.fft[1]!=null?bd.fft[1]:'';
-    // Desky bez suků — jeden řádek
-    if(!bd.knots||bd.knots.length===0){
-      rows.push([bd.id,b||'',d||'',bd.length||'',bd.mass||'',den!=null?den:'',
-        bd.moisture!=null?bd.moisture:'',bd.vg||'',bd.screw?'ano':'',
-        fL,fB,mr.moedL!=null?mr.moedL:'',mr.moedB!=null?mr.moedB:'',
-        0,'','','','','','','','','','','','','','','','',
-        '','',+kar.toFixed(2),+dv.toFixed(4),gr].concat(extras));
+    var f=bd.fft||[];
+    var f1=bothF?v(f[0]):(f[0]||f[1]||''), f2=bothF?v(f[1]):'';
+    var head=[bd.id,b||'',d||'',v(bd.length),v(bd.mass),v(den),v(bd.moisture),v(bd.vg),bd.screw?'ano':'',
+      f1,f2,v(mr.moedL),v(mr.moedB)];
+    var tail=function(first){
+      return first?[kn.length?+kar.toFixed(2):'',kn.length?+dv.toFixed(4):'',gr].concat(extras)
+                  :blank(3+extras.length);
+    };
+    if(!kn.length){
+      rows.push(head.concat([0],blank(kKeys.length),['',''],tail(true)));
       return;
     }
-    bd.knots.forEach(function(k,ki){
+    kn.forEach(function(k,ki){
       var pts=b&&d?kPts(k,b,d):null;
       var area=pts?pArea(pts):0,ai=b?kAi(k,b):0;
-      var isL=ki===bd.knots.length-1;
-      rows.push([bd.id,b||'',d||'',
-        isL?bd.length||'':'',isL?bd.mass||'':'',isL?den!=null?den:'':'',
-        isL?bd.moisture!=null?bd.moisture:'':'',isL?bd.vg||'':'',isL?bd.screw?'ano':'':'',
-        isL?fL:'',isL?fB:'',
-        isL?mr.moedL!=null?mr.moedL:'':'',isL?mr.moedB!=null?mr.moedB:'':'',
-        ki+1,
-        k.as1!=null?k.as1:'',k.as2!=null?k.as2:'',k.al1!=null?k.al1:'',k.al2!=null?k.al2:'',
-        k.bs1!=null?k.bs1:'',k.bs2!=null?k.bs2:'',k.bl1!=null?k.bl1:'',k.bl2!=null?k.bl2:'',
-        k.cs1!=null?k.cs1:'',k.cs2!=null?k.cs2:'',k.cl1!=null?k.cl1:'',k.cl2!=null?k.cl2:'',
-        k.ds1!=null?k.ds1:'',k.ds2!=null?k.ds2:'',k.dl1!=null?k.dl1:'',k.dl2!=null?k.dl2:'',
-        +area.toFixed(1),ai>0?+ai.toFixed(1):'',
-        isL?+kar.toFixed(2):'',isL?+dv.toFixed(4):'',isL?gr:''].concat(extras));
+      var kc=kKeys.map(function(key){ return v(k[key]); });
+      rows.push((ki===0?head:blank(head.length)).concat([ki+1],kc,
+        [+area.toFixed(1),ai>0?+ai.toFixed(1):''],tail(ki===0)));
     });
   });
+  // vyhodit prázdné volitelné sloupce
+  var drop=optional.filter(function(h){
+    var i=hdrs.indexOf(h); return !rows.some(function(r){ return r[i]!==''&&r[i]!=null; });
+  });
+  if(drop.length){
+    var keep=hdrs.map(function(h,i){ return drop.indexOf(h)<0?i:-1; }).filter(function(i){ return i>=0; });
+    hdrs=keep.map(function(i){ return hdrs[i]; });
+    rows=rows.map(function(r){ return keep.map(function(i){ return r[i]; }); });
+  }
   var ws=window.wgExportSheet(hdrs,rows);
-  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Suky');
-  XLSX.writeFile(wb,'woodgrader_export.xlsx');toast('Excel stažen ✓');
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Export');
+  XLSX.writeFile(wb,'export_WoodGrader.xlsx');toast('Excel stažen ✓');
 }
 
 // ── storage ──────────────────────────────────────────────────
