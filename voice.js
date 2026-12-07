@@ -861,7 +861,35 @@ function startVoiceSession(){
   }
 }
 
+// ── Pozastavení kvůli FFT nahrávání ───────────────────────
+// Rozpoznávání řeči a nahrávání zvuku nesmí běžet současně: na iPhonu
+// SpeechRecognition mikrofon buď zabere (záznam je tichý), nebo přepne audio
+// do hovorového režimu (potlačení šumu/AGC) a zkreslí FFT. Session zůstává
+// "zapnutá", jen se na dobu nahrávání zastaví poslech.
+var recordingHold = false;
+function holdForRecording(){
+  if(!sessionActive || recordingHold) return false;
+  recordingHold = true;
+  cycleGeneration++;
+  clearAllTimers();
+  if(recognition){ try{ recognition.onend=null; recognition.onerror=null; recognition.onresult=null; recognition.abort(); }catch(e){} recognition = null; }
+  voicePhase = 'idle';
+  updateVoiceUI('requesting','🔴 Nahrávám zvuk — hlas pozastaven');
+  dlog('⏸ hlas pozastaven kvůli FFT nahrávání');
+  return true;
+}
+function releaseAfterRecording(){
+  if(!recordingHold) return;
+  recordingHold = false;
+  if(!sessionActive) return;
+  cycleGeneration++;
+  dlog('▶ hlas obnoven po FFT nahrávání');
+  startSessionHeartbeat(cycleGeneration);
+  runRecognitionCycle(cycleGeneration);
+}
+
 function stopVoiceSession(){
+  recordingHold = false;
   sessionActive = false;
   cycleGeneration++;
   clearAllTimers();
@@ -1191,11 +1219,12 @@ function processCommand(transcript, gen){
       if(sessionActive) continueOrRefresh(gen);
       return;
     }
+    // wgFFTSetManualFreq už sám ukládá — druhé uložení by FFT zapsalo
+    // ještě do další desky
     if(pendingFftFreqL || pendingFftFreqB){
       if(window.wgFFTSetManualFreq) window.wgFFTSetManualFreq(pendingFftFreqL, pendingFftFreqB);
       pendingFftFreqL = null; pendingFftFreqB = null;
-    }
-    if(window.wgFFTSave){ window.wgFFTSave(); }
+    } else if(window.wgFFTSave){ window.wgFFTSave(); }
     showConfirmOverlay('Uloženo', '✓ návrat');
     beepOk();
     if(sessionActive) continueOrRefresh(gen);
@@ -1216,12 +1245,9 @@ function processCommand(transcript, gen){
       beepOk();
       if(pendingFftFreqL && pendingFftFreqB){
         // Máme obě — uložit
+        // wgFFTSetManualFreq zároveň uloží a vrátí se (žádné druhé uložení)
         if(window.wgFFTSetManualFreq) window.wgFFTSetManualFreq(pendingFftFreqL, pendingFftFreqB);
         pendingFftFreqL = null; pendingFftFreqB = null;
-        // Auto-save a návrat
-        setTimeout(function(){
-          if(window.wgFFTSave) window.wgFFTSave();
-        }, 800);
       }
     } else {
       // Jednoduchý mode — uložit rovnou
@@ -1620,6 +1646,8 @@ if(document.readyState==='loading'){
 }
 
   window.wgVoicePause = function(){ manualInputActive = true; };
+  window.wgVoiceHold = holdForRecording;
+  window.wgVoiceRelease = releaseAfterRecording;
   window.wgBeepOk = function(){ try{ beepOk(); }catch(e){} };
   window.wgBeepDouble = function(){ try{ beepDouble(); }catch(e){} };
   window.wgGetMicStream = function(){ return micStreamCached; };

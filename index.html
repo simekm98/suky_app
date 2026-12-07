@@ -254,7 +254,7 @@ canvas{display:block;width:100%;height:72px}.cvc canvas{width:100%;height:72px;b
   <div class="topbar">
     <h1>WoodGrader <sup>26</sup></h1>
     <button class="tbtn" id="btn-metodika" aria-label="Metodika" style="font-size:18px;font-weight:800">ⓘ</button>
-    <span id="sync-indicator" style="display:none;font-size:16px;cursor:pointer" onclick="window.wgPullFromCloud&&window.wgPullFromCloud()" title="Cloud sync"></span>
+    <span id="sync-indicator" style="display:none;font-size:16px;cursor:pointer" onclick="window.wgPushToCloud&&window.wgPushToCloud()" title="Cloud záloha (klepnutím odeslat)"></span>
     <button class="tbtn" id="btn-fft-open" aria-label="FFT analýza" style="font-size:12px;font-weight:800;letter-spacing:-.3px">FFT</button><button class="tbtn" id="btn-settings" aria-label="Nastavení"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button class="tbtn" id="btn-list" aria-label="Seznam desek">☰</button>
   </div>
@@ -296,7 +296,7 @@ canvas{display:block;width:100%;height:72px}.cvc canvas{width:100%;height:72px;b
     <div class="card">
       <!-- Řádek 1: ID + Hmotnost -->
       <div class="frow" style="margin-bottom:8px;align-items:center">
-        <div class="fld" style="flex:1.4;min-width:0"><label style="font-weight:800;color:#1A1A18">ID</label><input id="cid" value="" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" style="font-weight:800;font-size:15px;box-shadow:inset 0 0 0 3px #1A1A18;border:1.5px solid #1A1A18;border-radius:var(--rads);text-transform:uppercase" oninput="this.classList.toggle('blink-empty',!this.value.trim());document.getElementById('active-folder-label')&&updateBlinkStates&&updateBlinkStates();checkCidDuplicate(this.value);"></div>
+        <div class="fld" style="flex:1.4;min-width:0"><label style="font-weight:800;color:#1A1A18">ID</label><input id="cid" value="" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" style="font-weight:800;font-size:15px;box-shadow:inset 0 0 0 3px #1A1A18;border:1.5px solid #1A1A18;border-radius:var(--rads);text-transform:uppercase" oninput="this.classList.toggle('blink-empty',!this.value.trim());window.updateBlinkStates&&window.updateBlinkStates();"></div>
         <div class="fld opt-field" data-opt="mass"><label id="lbl-p-mass">Hmotnost</label><input id="p-mass" type="text" min="0" inputmode="decimal" placeholder="—" autocomplete="off"></div>
         <div class="fld opt-field" data-opt="moisture" style="flex:.8;min-width:0"><label style="white-space:nowrap">Vlhk. (%)</label><input id="p-moist" type="text" min="0" max="100" step="0.1" inputmode="decimal" placeholder="—" autocomplete="off"></div>
       </div>
@@ -1122,8 +1122,7 @@ function doRedraw(){
   var den=calcDensity(gnMass('p-mass'),gnLength('p-length'),b,d);
   document.getElementById('v-den').textContent=den!=null?String(den):'—';
   // MOED pro aktuální desku (sestavíme temp board)
-  var _tmpBoard={fft:window.wgPendingFft||null,length:gnLength('p-length'),mass:gnMass('p-mass'),b:b,d:d};
-  if(allBoards.length&&!_tmpBoard.fft) _tmpBoard=allBoards[allBoards.length-1];
+  var _tmpBoard={fft:currentFftForDisplay(),length:gnLength('p-length'),mass:gnMass('p-mass'),b:b,d:d};
   updateMOEDDisplay(_tmpBoard);
 }
 
@@ -1474,11 +1473,12 @@ function delKnot(ki){
 }
 function newBoard(skipConfirm){
   var ex=getBoardExtra();
-  var pendFft=window.wgPendingFft||null; window.wgPendingFft=null;
+  // FFT se vyzvedne až po úspěšném uložení — při duplicitním ID se nesmí ztratit
+  var pendFft=window.wgPendingFft||null;
   var newId=getId();
   var newFid=window.getFolderActivId ? window.getFolderActivId() : null;
-  var editIdx=window._editingExistingBoardIdx;
-  var isEditMode=(editIdx!=null && editIdx>=0 && allBoards[editIdx]);
+  var editBd=getEditingBoard();
+  var isEditMode=!!editBd;
 
   // Duplicit check jen pro nové desky
   if(!isEditMode && newFid && newId && newId!=='?'){
@@ -1493,12 +1493,12 @@ function newBoard(skipConfirm){
 
   if(isEditMode){
     // Editace existující desky
-    var updBd=allBoards[editIdx];
+    var updBd=editBd;
     var bU=getB(),dU=getD();
     if(bU!==null) updBd.b=bU;
     if(dU!==null) updBd.d=dU;
     updBd.folderId=newFid;
-    if(pendFft) updBd.fft=pendFft;
+    if(pendFft) updBd.fft=mergeFftArr(updBd.fft,pendFft);
     var gn2=function(id){ var v=parseFloat(String(document.getElementById(id).value).replace(',','.')); return isNaN(v)?null:v; };
     // length a mass s jednotkovou konverzí (cm→mm, kg→g)
     var lv=gnLength('p-length'); if(lv!==null) updBd.length=lv;
@@ -1513,17 +1513,20 @@ function newBoard(skipConfirm){
     updBd.productType=editPrefs.productType||''; updBd.woodSpecies=editPrefs.woodSpecies||'';
     updBd.knots=knots.slice();
     updBd.savedAt=new Date().toISOString();
+    window.wgPendingFft=null; lastSavedBoard=updBd;
     save(); renderBlist(); toast('Deska '+newId+' aktualizována ✓');
   } else {
     // Nová deska
     var newPrefs=loadAppPrefs();
-    allBoards.push({id:newId,b:getB(),d:getD(),folderId:newFid,fft:pendFft,
+    var nb={id:newId,b:getB(),d:getD(),folderId:newFid,fft:pendFft,
       productType:newPrefs.productType||'',woodSpecies:newPrefs.woodSpecies||'',
       length:ex.length,mass:ex.mass,moisture:ex.moisture,vg:ex.vg,
       screw:ex.screw,dren:ex.dren,hmyz:ex.hmyz,
       trhlina:ex.trhlina,hniloba:ex.hniloba,reakcni:ex.reakcni,oblina:ex.oblina,
       odklon:ex.odklon,letokruh:ex.letokruh,zakriveni:ex.zakriveni,
-      knots:knots.slice(),savedAt:new Date().toISOString()});
+      knots:knots.slice(),savedAt:new Date().toISOString()};
+    allBoards.push(nb);
+    window.wgPendingFft=null; lastSavedBoard=nb;
     save(); renderBlist(); toast('Deska uložena ✓');
   }
   // až po resetu formuláře níže, ať se uložené suky neodešlou dvakrát
@@ -1548,7 +1551,7 @@ function newBoard(skipConfirm){
   var vcnt=document.getElementById('v-cnt'); if(vcnt) vcnt.textContent='0';
   boardScrew=false;
   if(editState) cancelEdit();
-  window._editingExistingBoardIdx=null;
+  clearEditingBoard();
   syncIcHasValue();
   setTimeout(updateBlinkStates,10);
   schedDraw(); renderKlist();
@@ -1934,6 +1937,51 @@ function doExport(){
   var ws=window.wgExportSheet(hdrs,rows);
   var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Suky');
   XLSX.writeFile(wb,'woodgrader_export.xlsx');toast('Excel stažen ✓');
+}
+
+// ── Cílová deska (editace / FFT) ─────────────────────────────
+// Desky se drží jako REFERENCE na objekt, ne jako index do allBoards —
+// index se rozbije, když se pole přeskládá (cloud, import, mazání).
+var lastSavedBoard=null; // deska uložená/aktualizovaná v tomto sezení na tomto zařízení
+function getEditingBoard(){
+  var ref=window._editingExistingBoard;
+  if(ref && allBoards.indexOf(ref)>=0) return ref;
+  if(ref){ window._editingExistingBoard=null; window._editingExistingBoardIdx=null; }
+  return null;
+}
+function clearEditingBoard(){ window._editingExistingBoard=null; window._editingExistingBoardIdx=null; }
+function formHasBoardInProgress(){
+  var id=String((document.getElementById('cid')||{}).value||'').trim();
+  return !!(id || knots.length || getB()!=null || getD()!=null || gnLength('p-length')!=null || gnMass('p-mass')!=null);
+}
+function mergeFftArr(existing, add){
+  var arr=(existing&&existing.slice)?existing.slice():[];
+  if(add){ if(add[0]!=null) arr[0]=add[0]; if(add[1]!=null) arr[1]=add[1]; }
+  return arr;
+}
+// Kam patří právě naměřené FFT?
+//  1) deska načtená ve formuláři k úpravě → do ní
+//  2) rozepsaná nová deska → čeká (wgPendingFft) a zapíše se při jejím uložení
+//  3) prázdný formulář → do desky uložené před chvílí, ale jen pokud ta
+//     ještě nemá frekvenci daného typu (jinak čeká na příští desku)
+// Nikdy ne "do poslední desky v seznamu" — ta může být z jiné složky nebo z cloudu.
+window.wgResolveFftTarget=function(types){
+  types=types||{long:true,bend:true};
+  var ed=getEditingBoard();
+  if(ed) return {board:ed};
+  if(formHasBoardInProgress()) return {pending:true, id:String(document.getElementById('cid').value||'').trim()};
+  if(lastSavedBoard && allBoards.indexOf(lastSavedBoard)>=0){
+    var f=lastSavedBoard.fft||[];
+    var free=(!types.long||f[0]==null)&&(!types.bend||f[1]==null);
+    if(free) return {board:lastSavedBoard};
+  }
+  return {pending:true, id:''};
+};
+function currentFftForDisplay(){
+  var r=window.wgResolveFftTarget();
+  var base=(r.board&&r.board.fft)||null;
+  if(!window.wgPendingFft) return base;
+  return mergeFftArr(base, window.wgPendingFft);
 }
 
 // ── storage ──────────────────────────────────────────────────
@@ -2367,14 +2415,11 @@ function calcMOED(board){
 
 function updateMoedDisplay(){
   // Zobraz MOED pro aktuální desku (po uložení FFT)
-  var boards=window.wgGetAllBoards?window.wgGetAllBoards():[];
-  var board=null;
-  if(boards.length) board=boards[boards.length-1];
-  // Nebo sestavit dočasný objekt z aktuálních polí
+  // Dočasný objekt z aktuálních polí + FFT desky, ke které se měření vztahuje
   var tmpBoard={
     length:gnLength('p-length'),mass:gnMass('p-mass'),
     b:getB(),d:getD(),
-    fft:window.wgPendingFft||(board?board.fft:null)
+    fft:currentFftForDisplay()
   };
   updateMOEDDisplay(tmpBoard);
 }
@@ -2537,6 +2582,7 @@ window.wgFindAndOpenBoard = function(idQuery){
   return true;
 };
 window.wgSave = save;
+window.updateBlinkStates = updateBlinkStates;
 window.wgSaveDetailBoard = saveDetailBoard;
 window.wgNewBoard = function(){
   var isDetailActive = document.getElementById('s-detail') && document.getElementById('s-detail').classList.contains('active');
@@ -2589,14 +2635,23 @@ function checkCidDuplicate(val, immediate){
   if(_cidDupTimer){ clearTimeout(_cidDupTimer); _cidDupTimer=null; }
   function doCheck(){
     var v = val.trim().toUpperCase();
+    // Uživatel změnil ID načtené desky → už needitujeme tu desku. Jinak by se
+    // nová deska uložila PŘES tu starou (a FFT by šlo do ní).
+    var edBd = getEditingBoard();
+    if(edBd && String(edBd.id||'').trim().toUpperCase() !== v) clearEditingBoard();
     if(!v || v === '?' || v.length < 1) return;
     var fid = window.getFolderActivId ? window.getFolderActivId() : null;
     var dupIdx = -1, dupBd = null;
-    // Hledat v allBoards BEZ omezení na složku — najít cokoliv
+    // Hledat jen v aktivní složce — stejné ID v jiné složce (jiná skupina,
+    // jiné cvičení) je jiná deska a nesmí se přepsat ani přesunout.
     allBoards.forEach(function(bd, i){
-      if(bd.id===v && dupIdx===-1){ dupIdx=i; dupBd=bd; }
+      if(dupIdx!==-1) return;
+      if(String(bd.id||'').trim().toUpperCase()!==v) return;
+      if(fid && bd.folderId!==fid) return;
+      dupIdx=i; dupBd=bd;
     });
     if(!dupBd) return;
+    if(dupBd===edBd) return; // už je načtená
     // Načíst desku do formuláře
     loadBoardIntoForm(dupBd, dupIdx);
     // Vizuální potvrzení
@@ -2619,7 +2674,8 @@ function checkCidDuplicate(val, immediate){
 // ── Načíst desku do hlavního formuláře pro doplnění dat ──────────────────────
 function loadBoardIntoForm(bd, bi){
   if(!bd) return;
-  window._editingExistingBoardIdx = bi;
+  window._editingExistingBoard = bd;
+  window._editingExistingBoardIdx = allBoards.indexOf(bd);
   // Nejdřív vyprázdnit všechna pole formuláře
   ['cid','clen','cwid','p-length','p-mass','p-moist','p-trhlina','p-hniloba',
    'p-reakcni','p-oblina','p-odklon','p-letokruh','p-zakriveni'].forEach(function(id){
@@ -2875,9 +2931,10 @@ document.addEventListener('click',function(e){
   <div class="topbar">
     <button class="tbtn" id="btn-fft-back">‹</button>
     <h1>FFT analýza</h1>
-    <button class="tbtn light" id="btn-fft-save" onclick="saveFftToBoard();showScreen('s-entry');" style="font-size:13px;font-weight:700;padding:8px 14px;background:var(--br);color:#fff;border-color:var(--br)">Uložit ✓</button>
+    <button class="tbtn light" id="btn-fft-save" style="font-size:13px;font-weight:700;padding:8px 14px;background:var(--br);color:#fff;border-color:var(--br)">Uložit ✓</button>
   </div>
   <div class="sbody" id="fft-body">
+    <div id="fft-target-info" style="font-size:12px;font-weight:700;color:var(--br);padding:2px 2px 8px"></div>
 
     <!-- typ kmitání — jen hidden input, výběr z nastavení -->
     <input type="hidden" id="fft-type" value="longitudinal">
@@ -3138,12 +3195,15 @@ function startRecordingWithCountdown(type, dur){
   var cdEl=document.getElementById('fft-countdown');
   var btn=document.getElementById('btn-rec');
   if(btn) btn.disabled=true;
+  if(preCountdownTimer){ clearInterval(preCountdownTimer); preCountdownTimer=null; }
   var remaining=3;
   setStatus('Připrav se — za '+remaining+'…');
   if(cdEl) cdEl.textContent=remaining;
   // Zajistit že AudioContext běží (iOS vyžaduje resume po user gesture)
   var ctx=getAudioCtx();
+  var cdStartSession=recSession;
   var startCd=function(){
+    if(cdStartSession!==recSession) return; // zrušeno během resume()
     fftBeepCountdown();
     preCountdownTimer=setInterval(function(){
     remaining--;
@@ -3157,7 +3217,8 @@ function startRecordingWithCountdown(type, dur){
       fftBeepGo();
       if(cdEl) cdEl.textContent='';
       // Delay 350ms aby Go beep nespadl do záznamu
-      setTimeout(function(){ startRecording(type, dur); }, 350);
+      var cdSession=recSession;
+      setTimeout(function(){ if(cdSession===recSession) startRecording(type, dur); }, 350);
     }
   },1000);
   };
@@ -3165,44 +3226,100 @@ function startRecordingWithCountdown(type, dur){
   else { startCd(); }
 }
 
+// Zruší odpočet / nahrávání BEZ zpracování (zrušený záznam se nesmí
+// vyhodnotit a uložit, ani spustit další fázi comba).
+var recStarting=false;
+var recSession=0; // zvyšuje se při každém startu/zrušení → staré callbacky se ignorují
+function cancelRecording(){
+  recSession++;
+  recStarting=false;
+  if(preCountdownTimer){ clearInterval(preCountdownTimer); preCountdownTimer=null; }
+  if(mediaRecorder && mediaRecorder.state!=='inactive'){
+    mediaRecorder._wgCancelled=true;
+    try{ mediaRecorder.stop(); }catch(e){}
+  }
+  clearTimeout(recTimer); clearInterval(recCountdown); stopWaveformVis();
+  comboMode=false; comboStage=null;
+  var btn=document.getElementById('btn-rec'); if(btn) btn.disabled=false;
+  var cd=document.getElementById('fft-countdown'); if(cd) cd.textContent='';
+  if(window.wgVoiceRelease) window.wgVoiceRelease();
+}
+
+function pickRecorderMime(){
+  if(typeof MediaRecorder==='undefined' || !MediaRecorder.isTypeSupported) return '';
+  var list=['audio/webm;codecs=pcm','audio/webm;codecs=opus','audio/webm','audio/mp4','audio/aac'];
+  for(var i=0;i<list.length;i++){ if(MediaRecorder.isTypeSupported(list[i])) return list[i]; }
+  return '';
+}
+
 function startRecording(type, dur){
   recordDuration=dur;
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setStatus('Mikrofon nedostupný');return;}
-  // Vždy nový getUserMedia pro nahrávání (cached stream z voice.js není vhodný pro MediaRecorder)
-  var streamPromise = navigator.mediaDevices.getUserMedia({audio:{sampleRate:44100,channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  streamPromise
-  .then(function(stream){
-    chunks=[];
-    var options={};
-    if(MediaRecorder.isTypeSupported('audio/webm;codecs=pcm')) options.mimeType='audio/webm;codecs=pcm';
-    else if(MediaRecorder.isTypeSupported('audio/webm')) options.mimeType='audio/webm';
-    mediaRecorder=new MediaRecorder(stream,options);
-    mediaRecorder.ondataavailable=function(e){if(e.data.size>0)chunks.push(e.data);};
-    mediaRecorder.onstop=function(){
-      stream.getTracks().forEach(function(t){t.stop();});
-      fftBeepDone();
-      processAudioBlob(new Blob(chunks,{type:mediaRecorder.mimeType}), type);
-      // Obnovit voice recognition po konci nahrávání
-      setTimeout(function(){ if(window.wgVoiceResume) window.wgVoiceResume(); }, 500);
-    };
-    mediaRecorder.start(100);
-    if(window.wgVoicePause) window.wgVoicePause(); // pauza recognition při nahrávání
-    startWaveformVis(stream);
-    var rem=dur;
-    var cdEl=document.getElementById('fft-countdown');
-    if(cdEl) cdEl.textContent=rem+' s';
-    document.getElementById('btn-rec').disabled=true;
-    setStatus('🔴 Nahrávám ('+(type==='bending'?'ohyb':'podél')+') — udeř 3× do desky!');
-    recCountdown=setInterval(function(){rem--;if(cdEl)cdEl.textContent=rem>0?rem+' s':'';if(rem<=0)clearInterval(recCountdown);},1000);
-    recTimer=setTimeout(function(){
-      if(mediaRecorder&&mediaRecorder.state!=='inactive') mediaRecorder.stop();
+  var btn=document.getElementById('btn-rec');
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined'){
+    setStatus('Mikrofon nedostupný'); if(btn) btn.disabled=false; return;
+  }
+  var mySession=++recSession;
+  recStarting=true;
+  // Hlasové ovládání musí uvolnit mikrofon DŘÍV, než otevřeme nahrávání.
+  // Na iPhonu běžící rozpoznávání řeči přepne audio do "hovorového" režimu
+  // (potlačení šumu, AGC) nebo nahrávání úplně umlčí → špatné/žádné FFT.
+  var held=window.wgVoiceHold?window.wgVoiceHold():false;
+  var isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  setTimeout(function(){
+    if(mySession!==recSession) return; // mezitím zrušeno
+    navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}})
+    .then(function(stream){
+      if(mySession!==recSession){ stream.getTracks().forEach(function(t){t.stop();}); return; }
+      recStarting=false;
+      var myChunks=[];
+      var mime=pickRecorderMime();
+      var rec;
+      try{ rec=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream); }
+      catch(e){ rec=new MediaRecorder(stream); }
+      mediaRecorder=rec;
+      rec.ondataavailable=function(e){ if(e.data&&e.data.size>0) myChunks.push(e.data); };
+      rec.onstop=function(){
+        stream.getTracks().forEach(function(t){t.stop();});
+        stopWaveformVis();
+        if(rec._wgCancelled) return;
+        fftBeepDone();
+        if(!myChunks.length){
+          setStatus('⚠ Záznam je prázdný — zkus to znovu');
+          comboMode=false; comboStage=null;
+          if(window.wgVoiceRelease) window.wgVoiceRelease();
+          return;
+        }
+        processAudioBlob(new Blob(myChunks,{type:rec.mimeType||mime||'audio/mp4'}), type);
+        // Hlasové ovládání zase pustit (u comba ho 2. fáze znovu pozastaví)
+        setTimeout(function(){ if(window.wgVoiceRelease) window.wgVoiceRelease(); }, 300);
+      };
+      // timeslice 100 ms: Safari na iOS jinak občas vrátí prázdný záznam
+      rec.start(100);
+      startWaveformVis(stream);
+      var rem=dur;
+      var cdEl=document.getElementById('fft-countdown');
+      if(cdEl) cdEl.textContent=rem+' s';
+      if(btn) btn.disabled=true;
+      setStatus('🔴 Nahrávám ('+(type==='bending'?'ohyb':'podél')+') — udeř 3× do desky!');
       clearInterval(recCountdown);
-      document.getElementById('btn-rec').disabled=false;
-      if(cdEl) cdEl.textContent='';
-      stopWaveformVis();
-    },dur*1000);
-  })
-  .catch(function(err){setStatus('Chyba mikrofonu: '+err.message);document.getElementById('btn-rec').disabled=false;});
+      recCountdown=setInterval(function(){rem--;if(cdEl)cdEl.textContent=rem>0?rem+' s':'';if(rem<=0)clearInterval(recCountdown);},1000);
+      clearTimeout(recTimer);
+      recTimer=setTimeout(function(){
+        if(rec.state!=='inactive') rec.stop();
+        clearInterval(recCountdown);
+        if(btn) btn.disabled=false;
+        if(cdEl) cdEl.textContent='';
+      },dur*1000);
+    })
+    .catch(function(err){
+      if(mySession!==recSession) return;
+      recStarting=false;
+      comboMode=false; comboStage=null;
+      setStatus('Chyba mikrofonu: '+(err&&err.message||err));
+      if(btn) btn.disabled=false;
+      if(window.wgVoiceRelease) window.wgVoiceRelease();
+    });
+  }, held?(isIOS?450:200):0);
 }
 
 // Veřejná vstupní funkce — řeší i kombinovaný režim (podél pak ohyb)
@@ -3463,7 +3580,9 @@ function runFFT(buffer, type){
   // Pokud kombinovaný režim a právě skončila podélná fáze — automaticky pokračuj ohybem
   if(comboMode && comboStage==='longitudinal'){
     comboStage='bending';
+    var comboSession=recSession;
     setTimeout(function(){
+      if(comboSession!==recSession || !comboMode) return; // mezitím zrušeno
       setFftTypeRangeOnly('bending');
       setStatus('Podélné hotovo — připrav se na ohybový test…');
       startRecordingWithCountdown('bending', fftDefaultDurBend);
@@ -3958,7 +4077,21 @@ function snapToNearestPeakFor(hz,type){
 }
 
 // ── Uložení do desky — OBĚ typy najednou ──────────────────
-var fftTargetBoardIdx = null; // pokud nastaveno, ukládá se do TÉTO desky (z detailu), ne do poslední
+// Cíl z detailu desky se drží jako reference na objekt (ne index).
+var fftTargetBoard = null;
+
+function describeFftTarget(){
+  var boards=window.wgGetAllBoards?window.wgGetAllBoards():[];
+  if(fftTargetBoard && boards.indexOf(fftTargetBoard)>=0) return 'Uloží se do desky '+fftTargetBoard.id;
+  var r=window.wgResolveFftTarget?window.wgResolveFftTarget():{pending:true};
+  if(r.board) return 'Uloží se do desky '+r.board.id;
+  if(r.id) return 'Uloží se k desce '+r.id+' (až ji uložíš)';
+  return 'Uloží se k příští uložené desce';
+}
+function updateFftTargetInfo(){
+  var el=document.getElementById('fft-target-info');
+  if(el) el.textContent='🎯 '+describeFftTarget();
+}
 
 function saveFftToBoard(){
   // Zvolený mód (klik na řádek) jde na první místo — ukládá se modes[0]
@@ -3985,37 +4118,32 @@ function saveFftToBoard(){
   if(modesL.length) msgParts.push('podélná '+modesL[0]+' Hz');
   if(modesB.length) msgParts.push('ohybová '+modesB[0]+' Hz');
 
-  if(fftTargetBoardIdx!=null && boards[fftTargetBoardIdx]){
-    var target=boards[fftTargetBoardIdx];
+  var target=null, res=null;
+  if(fftTargetBoard && boards.indexOf(fftTargetBoard)>=0) target=fftTargetBoard;
+  fftTargetBoard=null;
+  if(!target && window.wgResolveFftTarget){
+    res=window.wgResolveFftTarget({long:!!modesL.length, bend:!!modesB.length});
+    if(res && res.board) target=res.board;
+  }
+
+  if(target){
     target.fft=mergeFft(target.fft);
     if(window.wgSave) window.wgSave();
-    if(window.wgRefreshDetailIfOpen) window.wgRefreshDetailIfOpen(fftTargetBoardIdx);
-    if(window.showConfirmOverlay) showConfirmOverlay(target.id, msgParts.join(', ')+' Hz ✓');
-    fftTargetBoardIdx=null;
-    if(window.updateMoedDisplay) window.updateMoedDisplay();
-    setTimeout(function(){ if(window.wgGoHome) window.wgGoHome(); },1200);
-  } else if(boards.length){
-    var last=boards[boards.length-1];
-    last.fft=mergeFft(last.fft);
-    if(window.wgSave) window.wgSave();
-    showToast(msgParts.join(', ')+' uloženo do '+last.id+' ✓');
-    if(window.updateMoedDisplay) window.updateMoedDisplay();
-    setTimeout(function(){ if(window.wgGoHome) window.wgGoHome(); },600);
-  } else if(window.wgGetAllBoards && window.wgGetAllBoards().length>0){
-    // Zapsat do aktuální (poslední) desky ihned
-    var boards2=window.wgGetAllBoards();
-    var cur=boards2[boards2.length-1];
-    cur.fft=mergeFft(cur.fft);
-    if(window.wgSave) window.wgSave();
-    showToast(msgParts.join(', ')+' uloženo do '+cur.id+' ✓');
-    if(window.updateMoedDisplay) window.updateMoedDisplay();
-    setTimeout(function(){ if(window.wgGoHome) window.wgGoHome(); },600);
+    var ti=boards.indexOf(target);
+    if(window.wgRefreshDetailIfOpen && ti>=0) window.wgRefreshDetailIfOpen(ti);
+    showToast(msgParts.join(', ')+' → deska '+target.id+' ✓');
   } else {
     window.wgPendingFft=mergeFft(window.wgPendingFft);
-    showToast(msgParts.join(', ')+' připraveno, zapíše se s příští deskou');
-    if(window.updateMoedDisplay) window.updateMoedDisplay();
-    setTimeout(function(){ if(window.wgGoHome) window.wgGoHome(); },600);
+    var pid=res&&res.id;
+    showToast(msgParts.join(', ')+(pid?' → zapíše se k desce '+pid+' při uložení':' → zapíše se k příští uložené desce'));
   }
+  // Uložené frekvence vyčistit — jinak by se při dalším měření (např. jen
+  // ohybu) k nové desce přiložila i stará podélná frekvence předchozí desky.
+  detectedModesByType.longitudinal=[]; detectedModesByType.bending=[];
+  selectedModeIdxByType.longitudinal=0; selectedModeIdxByType.bending=0;
+  ['fft-result-card-long','fft-result-card-bend'].forEach(function(id){ var el=document.getElementById(id); if(el) el.style.display='none'; });
+  if(window.updateMoedDisplay) window.updateMoedDisplay();
+  setTimeout(function(){ if(window.wgGoHome) window.wgGoHome(); },600);
 }
 
 function showToast(msg){
@@ -4029,6 +4157,8 @@ function showToast(msg){
 function initFFT(){
   var btnOpen=document.getElementById('btn-fft-open');
   if(btnOpen) btnOpen.addEventListener('click',function(){
+    fftTargetBoard=null; // otevřeno z hlavní stránky → cíl určí formulář
+    updateFftTargetInfo();
     document.querySelectorAll('.screen').forEach(function(s){s.classList.remove('active');});
     document.getElementById('s-fft').classList.add('active');
     applyDefaultFftPrefs();
@@ -4036,6 +4166,8 @@ function initFFT(){
   });
   var btnBack=document.getElementById('btn-fft-back');
   if(btnBack) btnBack.addEventListener('click',function(){
+    cancelRecording();
+    fftTargetBoard=null;
     document.querySelectorAll('.screen').forEach(function(s){s.classList.remove('active');});
     document.getElementById('s-entry').classList.add('active');
     setTimeout(function(){if(window.wgSchedDraw)window.wgSchedDraw();},150);
@@ -4044,11 +4176,7 @@ function initFFT(){
   if(btnRec) btnRec.addEventListener('click',function(){beginFftSequence();});
   var btnClear=document.getElementById('btn-rec-clear');
   if(btnClear) btnClear.addEventListener('click',function(){
-    if(preCountdownTimer){clearInterval(preCountdownTimer);preCountdownTimer=null;}
-    if(mediaRecorder&&mediaRecorder.state!=='inactive') mediaRecorder.stop();
-    clearTimeout(recTimer);clearInterval(recCountdown);stopWaveformVis();
-    document.getElementById('btn-rec').disabled=false;
-    var cd=document.getElementById('fft-countdown');if(cd) cd.textContent='';
+    cancelRecording();
     setStatus('Stiskni nahrát a 3× udeř do desky');
   });
   var btnSave=document.getElementById('btn-fft-save');
@@ -4136,19 +4264,15 @@ window.wgFFTOpen=function(){
   fftScr.classList.add('active');
   setTimeout(function(){ fftScr.scrollTop=0; window.scrollTo(0,0); },50);
   updateEstimateBox();
+  updateFftTargetInfo();
 };
 window.wgFFTStartRecording=function(dur){ beginFftSequence(); };
 window.wgFFTSetCombo=function(on){ if(on){ setFftType('combo'); } };
 window.wgFFTIsRecording=function(){
-  return !!(preCountdownTimer || (mediaRecorder && mediaRecorder.state==='recording'));
+  return !!(preCountdownTimer || recStarting || (mediaRecorder && mediaRecorder.state==='recording'));
 };
 window.wgFFTStopRecording=function(){
-  if(preCountdownTimer){ clearInterval(preCountdownTimer); preCountdownTimer=null; }
-  if(mediaRecorder && mediaRecorder.state!=='inactive'){ try{ mediaRecorder.stop(); }catch(e){} }
-  clearTimeout(recTimer); clearInterval(recCountdown); stopWaveformVis();
-  comboMode=false; comboStage=null;
-  var btn=document.getElementById('btn-rec'); if(btn) btn.disabled=false;
-  var cd=document.getElementById('fft-countdown'); if(cd) cd.textContent='';
+  cancelRecording();
   setStatus('Zastaveno');
 };
 window.wgFFTRestartRecording=function(){
@@ -4172,7 +4296,11 @@ window.wgSetFftDurations=function(long,bend){
   saveFftDurations();
   updateRecLabel();
 };
-window.wgFFTSetTargetBoard=function(idx){ fftTargetBoardIdx=idx; };
+window.wgFFTSetTargetBoard=function(idx){
+  var boards=window.wgGetAllBoards?window.wgGetAllBoards():[];
+  fftTargetBoard=(idx!=null&&boards[idx])?boards[idx]:null;
+  updateFftTargetInfo();
+};
 window.wgApplyFftDefaultType=function(type, nmodes){
   if(type) setFftType(type);
   if(nmodes){

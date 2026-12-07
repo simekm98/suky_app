@@ -25,10 +25,10 @@ function initSync(){
     DEVICE_ID = generateDeviceId();
   }
   updateSyncUI();
-  if(syncEnabled && SUPABASE_URL && SUPABASE_KEY){
-    // Při startu načti data z cloudu pokud jsme online
-    if(navigator.onLine) pullFromCloud();
-  }
+  // Při startu se z cloudu NIC automaticky nenačítá. Stejný cloud (URL+klíč)
+  // typicky sdílí celá skupina studentů — automatické načtení by každému
+  // přimíchalo desky ostatních (stejná ID, jiné hodnoty) a FFT/úpravy by
+  // pak skončily v cizích deskách. Načtení je jen ruční (⬇ Načíst).
   // Periodik sync každých 30s
   setInterval(function(){
     if(syncEnabled && syncPending && navigator.onLine) pushToCloud();
@@ -129,7 +129,8 @@ function pushToCloud(){
 
 // ── Pull — načti data z cloudu ────────────────────────────
 function pullFromCloud(){
-  if(!syncEnabled || !SUPABASE_URL || !SUPABASE_KEY) return;
+  if(!syncEnabled || !SUPABASE_URL || !SUPABASE_KEY){ showSyncToast('☁ Cloud není nastavený'); return; }
+  if(!confirm('Načíst desky z cloudu?\n\nPřidají se desky ze VŠECH zařízení připojených ke stejnému cloudu (např. od spolužáků). Tvoje desky zůstanou beze změny.')) return;
   updateSyncStatus('syncing');
 
   // Načti všechna zařízení kromě tohoto
@@ -156,25 +157,19 @@ function pullFromCloud(){
             var key = b.id + '_' + (b.savedAt||'');
             if(!seenIds[key]){
               seenIds[key] = true;
-              b._fromDevice = row.device_id;
+              b._fromDevice = b._fromDevice || row.device_id;
               mergedBoards.push(b);
             }
           });
         } catch(e){}
       });
 
-      // Seřaď dle savedAt
-      mergedBoards.sort(function(a,b){
-        var ta = a.savedAt || '', tb = b.savedAt || '';
-        return ta < tb ? -1 : ta > tb ? 1 : 0;
-      });
-
+      // Vlastní desky zůstanou na svých místech (stejné objekty), cizí se jen
+      // připojí na konec — žádné přeskládání pole, žádné nahrazení objektů.
       if(mergedBoards.length > myBoards.length){
         var added = mergedBoards.length - myBoards.length;
-        // Aktualizuj allBoards
         var ab = window.wgGetAllBoards ? window.wgGetAllBoards() : [];
-        ab.splice(0, ab.length);
-        mergedBoards.forEach(function(b){ ab.push(b); });
+        mergedBoards.slice(myBoards.length).forEach(function(b){ ab.push(b); });
         if(window.wgSave) window.wgSave();
         if(window.renderBlistGlobal) window.renderBlistGlobal();
         showSyncToast('☁ Synchronizováno — +' + added + ' desek z cloudu');
@@ -257,7 +252,6 @@ window.saveSyncSettings = function(url, key, enabled){
   updateSyncUI();
   if(enabled && url && key && navigator.onLine){
     pushToCloud();
-    setTimeout(pullFromCloud, 1000);
   }
   showSyncToast(enabled ? '☁ Cloud sync aktivován' : 'Cloud sync vypnut');
 };
